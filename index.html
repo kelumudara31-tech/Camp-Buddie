@@ -871,12 +871,18 @@
     background: #ecfdf5;
     color: #065f46;
     border: 1px solid #a7f3d0;
-    padding: 3px 8px;
+    padding: 4px 9px;
     border-radius: 6px;
     font-size: 11px;
     font-weight: 600;
     word-break: break-all;
     margin-top: 5px;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .stop-loc-tag:active {
+    opacity: 0.75;
+    transform: scale(0.98);
   }
   .stop-card-actions {
     display: flex;
@@ -907,6 +913,28 @@
   .btn-route:active {
     transform: scale(0.96);
     opacity: 0.9;
+  }
+  .btn-route-alt {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: #f0f9ff;
+    color: #0369a1;
+    border: 1.5px solid #bae6fd;
+    border-radius: var(--radius-sm);
+    padding: 7px 12px;
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    min-height: 38px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-route-alt:active {
+    transform: scale(0.96);
+    background: #e0f2fe;
   }
   .btn-gps-get {
     display: inline-flex;
@@ -1690,6 +1718,13 @@ let currentCheckTab = 'shopping';
 
 // ── LOCAL STORAGE DB & FIREBASE CLOUD SYNC ──
 const LS = 'campBuddiesData';
+const stripMedia = d => ({
+  updates: d.updates || {},
+  expenses: d.expenses || {},
+  stops: d.stops || {},
+  checklist: d.checklist || {},
+  tripStatus: d.tripStatus || 'not-started'
+});
 const loadDB = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } };
 const genId  = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
 
@@ -1726,12 +1761,12 @@ function initFirebaseSync() {
       fbDb.ref('camp_buddies').on('value', (snap) => {
         const cloudData = snap.val();
         if (cloudData) {
-          localStorage.setItem(LS, JSON.stringify(cloudData));
+          try { localStorage.setItem(LS, JSON.stringify(stripMedia(cloudData))); } catch (e) {}
           applyCloudData(cloudData);
         } else {
           // Clean fresh start for trip
           const clean = { updates: {}, expenses: {}, stops: {}, checklist: { shopping: {}, packing: {}, todo: {} }, tripStatus: 'not-started' };
-          localStorage.setItem(LS, JSON.stringify(clean));
+          try { localStorage.setItem(LS, JSON.stringify(clean)); } catch (e) {}
           applyCloudData(clean);
         }
       });
@@ -1773,9 +1808,10 @@ function updateSyncStatusUI(online) {
 }
 
 function saveDB(d) {
-  localStorage.setItem(LS, JSON.stringify(d));
+  const clean = stripMedia(d);
+  try { localStorage.setItem(LS, JSON.stringify(clean)); } catch (e) {}
   if (isCloudSync && fbDb) {
-    fbDb.ref('camp_buddies').set(d).catch(e => console.error('Cloud save failed:', e));
+    fbDb.ref('camp_buddies').update(clean).catch(e => console.error('Cloud save failed:', e));
   }
 }
 
@@ -2225,27 +2261,56 @@ function fillCurrentGPS() {
   );
 }
 
+function getStopMapUrls(stop) {
+  const rawLoc = (stop.location || '').trim();
+  const placeName = (stop.name || '').trim();
+  const urlMatch = rawLoc.match(/https?:\/\/[^\s]+/i);
+
+  if (urlMatch) {
+    const linkUrl = urlMatch[0];
+    const exactMatch = linkUrl.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
+      || linkUrl.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+      || linkUrl.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/i);
+    if (exactMatch) {
+      const coords = `${exactMatch[1]},${exactMatch[2]}`;
+      return {
+        hasLink: true,
+        openUrl: linkUrl,
+        routeUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`
+      };
+    }
+    if (linkUrl.includes('/dir/') || linkUrl.includes('dir/?api=1')) {
+      return { hasLink: true, openUrl: linkUrl, routeUrl: linkUrl };
+    }
+    const fallbackDest = placeName || rawLoc.replace(linkUrl, '').trim();
+    return {
+      hasLink: true,
+      openUrl: linkUrl,
+      routeUrl: fallbackDest
+        ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fallbackDest)}`
+        : linkUrl
+    };
+  }
+
+  const dest = rawLoc || placeName;
+  if (!dest) return { hasLink: false, openUrl: '#', routeUrl: '#' };
+  return {
+    hasLink: false,
+    openUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(dest)}`,
+    routeUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`
+  };
+}
+
 function openGoogleRoute(stopId) {
   const stop = allStops.find(x => x.id === stopId);
   if (!stop) return;
-  const rawLoc = (stop.location && stop.location.trim()) ? stop.location.trim() : (stop.name || '').trim();
-  if (!rawLoc) {
+  const urls = getStopMapUrls(stop);
+  const targetUrl = urls.hasLink ? urls.openUrl : urls.routeUrl;
+  if (!targetUrl || targetUrl === '#') {
     toast('⚠️ No destination available for route');
     return;
   }
-
-  let targetUrl;
-  if (rawLoc.startsWith('http://') || rawLoc.startsWith('https://')) {
-    if (rawLoc.includes('/dir/') || rawLoc.includes('dir/?api=1')) {
-      targetUrl = rawLoc;
-    } else {
-      targetUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(rawLoc)}`;
-    }
-  } else {
-    targetUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(rawLoc)}`;
-  }
-
-  window.open(targetUrl, '_blank');
+  window.open(targetUrl, '_blank', 'noopener,noreferrer');
 }
 
 function addStop() {
@@ -2272,22 +2337,29 @@ function renderStops() {
   const sorted = [...allStops].sort((a,b) => a.ts - b.ts);
   document.getElementById('stops-count').textContent = sorted.length;
   document.getElementById('stop-list').innerHTML = sorted.length
-    ? sorted.map((s,i) => `
+    ? sorted.map((s,i) => {
+      const urls = getStopMapUrls(s);
+      const primaryUrl = urls.hasLink ? urls.openUrl : urls.routeUrl;
+      const primaryLabel = urls.hasLink ? '📍 Open in Google Maps' : '🚗 Route in Google Maps';
+      const showAltRoute = urls.hasLink && urls.routeUrl && urls.routeUrl !== urls.openUrl;
+      return `
       <div class="stop-item">
         <div class="stop-num">${i+1}</div>
         <div class="stop-info">
           <div class="stop-name">${s.type} ${esc(s.name)}</div>
-          ${s.location ? `<div class="stop-loc-tag">📍 ${esc(s.location)}</div>` : ''}
+          ${s.location ? `<a class="stop-loc-tag" href="${esc(urls.openUrl)}" target="_blank" rel="noopener noreferrer">📍 ${esc(s.location)}</a>` : ''}
           ${s.notes ? `<div class="stop-detail">${esc(s.notes)}</div>` : ''}
           <div class="stop-detail">Added by ${s.by} • ${ago(s.ts)}</div>
           <div class="stop-card-actions">
-            <button class="btn-route" onclick="openGoogleRoute('${s.id}')">
-              🚗 Route in Google Maps
-            </button>
+            <a class="btn-route" href="${esc(primaryUrl)}" target="_blank" rel="noopener noreferrer">
+              ${primaryLabel}
+            </a>
+            ${showAltRoute ? `<a class="btn-route-alt" href="${esc(urls.routeUrl)}" target="_blank" rel="noopener noreferrer">🚗 Route</a>` : ''}
           </div>
         </div>
         <button class="btn btn-danger btn-sm" onclick="deleteStop('${s.id}')">🗑️</button>
-      </div>`).join('')
+      </div>`;
+    }).join('')
     : '<div class="empty-state"><span class="e-icon">🗺️</span><p>Add your first camp or destination stop!</p></div>';
 }
 
