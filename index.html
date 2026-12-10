@@ -1530,7 +1530,7 @@
 
       <div class="card">
         <div class="card-title">
-          <span>🗺️ Expedition Itinerary</span>
+          <span>🗺️ Expedition Itinerary <small style="font-size:10px;opacity:.6;font-weight:700">v2.4</small></span>
           <span class="badge" id="stops-count">0</span>
         </div>
         <div id="stop-list">
@@ -2301,6 +2301,24 @@ function getStopMapUrls(stop) {
   };
 }
 
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function openInGoogleMapsApp(event, webUrl) {
+  if (!webUrl || webUrl === '#') {
+    if (event) event.preventDefault();
+    toast('⚠️ No destination available');
+    return false;
+  }
+  if (IS_IOS && /^https?:\/\//i.test(webUrl)) {
+    if (event) event.preventDefault();
+    const iosUrl = 'comgooglemapsurl://' + webUrl.replace(/^https?:\/\//i, '');
+    toast('🗺️ Opening Google Maps…');
+    window.location.href = iosUrl;
+    return false;
+  }
+  return true;
+}
+
 function openGoogleRoute(stopId) {
   const stop = allStops.find(x => x.id === stopId);
   if (!stop) return;
@@ -2308,6 +2326,10 @@ function openGoogleRoute(stopId) {
   const targetUrl = urls.hasLink ? urls.openUrl : urls.routeUrl;
   if (!targetUrl || targetUrl === '#') {
     toast('⚠️ No destination available for route');
+    return;
+  }
+  if (IS_IOS && /^https?:\/\//i.test(targetUrl)) {
+    window.location.href = 'comgooglemapsurl://' + targetUrl.replace(/^https?:\/\//i, '');
     return;
   }
   window.open(targetUrl, '_blank', 'noopener,noreferrer');
@@ -2347,14 +2369,14 @@ function renderStops() {
         <div class="stop-num">${i+1}</div>
         <div class="stop-info">
           <div class="stop-name">${s.type} ${esc(s.name)}</div>
-          ${s.location ? `<a class="stop-loc-tag" href="${esc(urls.openUrl)}" target="_blank" rel="noopener noreferrer">📍 ${esc(s.location)}</a>` : ''}
+          ${s.location ? `<a class="stop-loc-tag" href="${esc(urls.openUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">📍 ${esc(s.location)}</a>` : ''}
           ${s.notes ? `<div class="stop-detail">${esc(s.notes)}</div>` : ''}
           <div class="stop-detail">Added by ${s.by} • ${ago(s.ts)}</div>
           <div class="stop-card-actions">
-            <a class="btn-route" href="${esc(primaryUrl)}" target="_blank" rel="noopener noreferrer">
+            <a class="btn-route" href="${esc(primaryUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">
               ${primaryLabel}
             </a>
-            ${showAltRoute ? `<a class="btn-route-alt" href="${esc(urls.routeUrl)}" target="_blank" rel="noopener noreferrer">🚗 Route</a>` : ''}
+            ${showAltRoute ? `<a class="btn-route-alt" href="${esc(urls.routeUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">🚗 Route</a>` : ''}
           </div>
         </div>
         <button class="btn btn-danger btn-sm" onclick="deleteStop('${s.id}')">🗑️</button>
