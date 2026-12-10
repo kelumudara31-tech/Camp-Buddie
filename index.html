@@ -840,14 +840,28 @@
   .bal-zero { color: var(--text-muted); }
 
   /* ════════ STOPS / ROUTE ════════ */
+  /* ════════ STOPS / ROUTE TIMELINE ════════ */
   .stop-item {
     display: flex;
     align-items: flex-start;
     gap: 12px;
     padding: 14px 0;
-    border-bottom: 1px solid #f1f5f9;
+    position: relative;
   }
-  .stop-item:last-child { border-bottom: none; }
+  .stop-item::before {
+    content: '';
+    position: absolute;
+    left: 15px;
+    top: 46px;
+    bottom: -14px;
+    width: 2px;
+    border-left: 2px dashed #94a3b8;
+    opacity: 0.55;
+  }
+  .stop-item:last-child::before {
+    display: none;
+  }
+  .stop-item:last-child { border-bottom: none; padding-bottom: 4px; }
   .stop-num {
     width: 32px;
     height: 32px;
@@ -860,6 +874,77 @@
     font-weight: 900;
     font-size: var(--fs-sm);
     flex-shrink: 0;
+    position: relative;
+    z-index: 2;
+    box-shadow: 0 2px 8px rgba(15, 46, 34, 0.25);
+  }
+  .stop-num.is-start {
+    background: linear-gradient(135deg, #059669, #10b981);
+  }
+  .stop-num.is-end {
+    background: linear-gradient(135deg, #d97706, #f59e0b);
+  }
+  .stop-step-pill {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: #e2e8f0;
+    color: #334155;
+    margin-bottom: 4px;
+  }
+  .stop-step-pill.is-start { background: #d1fae5; color: #065f46; }
+  .stop-step-pill.is-end   { background: #fef3c7; color: #92400e; }
+  .stop-side-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .btn-order {
+    width: 32px;
+    height: 28px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-order:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .btn-order:not(:disabled):active {
+    background: #e2e8f0;
+    transform: scale(0.94);
+  }
+  .full-route-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, #059669 0%, #0f766e 100%);
+    color: #ffffff;
+    font-size: var(--fs-sm);
+    font-weight: 800;
+    text-decoration: none;
+    box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3);
+    transition: transform 0.15s ease;
+  }
+  .full-route-btn:active {
+    transform: scale(0.98);
   }
   .stop-info { flex: 1; min-width: 0; }
   .stop-name { font-weight: 800; font-size: var(--fs-base); color: var(--forest-deep); }
@@ -1495,7 +1580,16 @@
     <!-- ── PLACES & STOPS ── -->
     <div class="panel" id="panel-stops">
       <div class="card">
-        <div class="card-title">📍 Add Itinerary Stop / Camp</div>
+        <div class="card-title">
+          <span>📍 Add Route Stop</span>
+          <span class="badge" id="next-stop-badge">Stop #1</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Route Order (#)</label>
+          <select class="form-select" id="stop-order">
+            <option value="end">Next in Route (#1)</option>
+          </select>
+        </div>
         <div class="form-group">
           <label class="form-label">Place Name</label>
           <input class="form-input" id="stop-name" placeholder="e.g. Wilsons Promontory National Park" autocomplete="off">
@@ -1525,16 +1619,17 @@
           <label class="form-label">Notes / Booking Reference</label>
           <textarea class="form-textarea" id="stop-notes" placeholder="Site number, arrival time, notes…"></textarea>
         </div>
-        <button class="btn btn-primary btn-block" onclick="addStop()">➕ Add Stop</button>
+        <button class="btn btn-primary btn-block" onclick="addStop()">➕ Add to Route</button>
       </div>
 
       <div class="card">
         <div class="card-title">
-          <span>🗺️ Expedition Itinerary <small style="font-size:10px;opacity:.6;font-weight:700">v2.4</small></span>
+          <span>🗺️ Route Location List <small style="font-size:10px;opacity:.6;font-weight:700">v2.5</small></span>
           <span class="badge" id="stops-count">0</span>
         </div>
+        <div id="full-route-container"></div>
         <div id="stop-list">
-          <div class="empty-state"><span class="e-icon">🗺️</span><p>Add your first camp or destination stop!</p></div>
+          <div class="empty-state"><span class="e-icon">🗺️</span><p>Add your first route stop (#1)!</p></div>
         </div>
       </div>
     </div>
@@ -2160,7 +2255,7 @@ function addExpense() {
   const amt   =parseFloat(document.getElementById('exp-amount').value);
   const cat   =document.getElementById('exp-cat').value;
   const paidBy=document.getElementById('exp-paidby').value;
-  if (!desc||isNaN(amt)||amt<=0){ toast('⚠️ Description සහ Amount දාන්න!'); return; }
+  if (!desc||isNaN(amt)||amt<=0){ toast('⚠️ Please enter Description and Amount!'); return; }
   const d=loadDB(); d.expenses=d.expenses||{};
   d.expenses[genId()]={ desc, amount:amt, cat, paidBy, by:currentUser.name, ts:Date.now() };
   saveDB(d);
@@ -2335,39 +2430,147 @@ function openGoogleRoute(stopId) {
   window.open(targetUrl, '_blank', 'noopener,noreferrer');
 }
 
+function getSortedStops(list = allStops) {
+  const byTs = [...list].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const indexed = byTs.map((s, idx) => ({ s, key: typeof s.order === 'number' ? s.order : (idx + 1) }));
+  indexed.sort((a, b) => (a.key - b.key) || ((a.s.ts || 0) - (b.s.ts || 0)));
+  return indexed.map(x => x.s);
+}
+
+function getStopRouteDestination(stop) {
+  const rawLoc = (stop.location || '').trim();
+  const placeName = (stop.name || '').trim();
+  const urlMatch = rawLoc.match(/https?:\/\/[^\s]+/i);
+  if (urlMatch) {
+    const u = urlMatch[0];
+    const coords = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
+      || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+      || u.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/i);
+    if (coords) return `${coords[1]},${coords[2]}`;
+    return placeName || rawLoc.replace(u, '').trim() || u;
+  }
+  return rawLoc || placeName;
+}
+
+function buildFullTripRouteUrl(sorted) {
+  const dests = sorted.map(getStopRouteDestination).filter(Boolean);
+  if (dests.length < 2) return null;
+  const finalDest = dests[dests.length - 1];
+  const waypoints = dests.slice(0, -1).join('|');
+  return `https://www.google.com/maps/dir/?api=1&waypoints=${encodeURIComponent(waypoints)}&destination=${encodeURIComponent(finalDest)}&travelmode=driving`;
+}
+
 function addStop() {
   const name = document.getElementById('stop-name').value.trim();
   const type = document.getElementById('stop-type').value;
   const location = document.getElementById('stop-location').value.trim();
   const notes = document.getElementById('stop-notes').value.trim();
-  if (!name) { toast('⚠️ Place name දාන්න!'); return; }
+  const posVal = document.getElementById('stop-order') ? document.getElementById('stop-order').value : 'end';
+  if (!name) { toast('⚠️ Please enter a place name!'); return; }
+
   const d = loadDB(); d.stops = d.stops || {};
-  d.stops[genId()] = { name, type, location, notes, by: currentUser.name, ts: Date.now() };
+  const currentList = Object.entries(d.stops).map(([id, v]) => ({ id, ...v }));
+  const sorted = getSortedStops(currentList);
+  const newId = genId();
+  const newStop = { name, type, location, notes, by: currentUser.name, ts: Date.now() };
+
+  let insertIndex = sorted.length;
+  if (posVal !== 'end') {
+    const parsed = parseInt(posVal, 10);
+    if (!isNaN(parsed) && parsed >= 1 && parsed <= sorted.length) {
+      insertIndex = parsed - 1;
+    }
+  }
+
+  const orderedIds = sorted.map(s => s.id);
+  orderedIds.splice(insertIndex, 0, newId);
+  d.stops[newId] = newStop;
+  orderedIds.forEach((id, idx) => {
+    if (d.stops[id]) d.stops[id].order = idx + 1;
+  });
+
   saveDB(d);
   document.getElementById('stop-name').value = '';
   document.getElementById('stop-location').value = '';
   document.getElementById('stop-notes').value = '';
-  sysUpdate(`${currentUser.name} added stop: ${type} ${name}`);
-  loadAll(); toast('📍 Stop added to Route!');
+  const stepNum = insertIndex + 1;
+  sysUpdate(`${currentUser.name} added Stop #${stepNum}: ${type} ${name}`);
+  loadAll(); toast(`📍 Added as Stop #${stepNum}!`);
+}
+
+function moveStop(id, dir) {
+  const d = loadDB(); d.stops = d.stops || {};
+  const currentList = Object.entries(d.stops).map(([sid, v]) => ({ id: sid, ...v }));
+  const sorted = getSortedStops(currentList);
+  const idx = sorted.findIndex(s => s.id === id);
+  const target = idx + dir;
+  if (idx < 0 || target < 0 || target >= sorted.length) return;
+  const ids = sorted.map(s => s.id);
+  [ids[idx], ids[target]] = [ids[target], ids[idx]];
+  ids.forEach((sid, i) => {
+    if (d.stops[sid]) d.stops[sid].order = i + 1;
+  });
+  saveDB(d);
+  loadAll();
+  toast(`↕️ Moved to Stop #${target + 1}`);
 }
 
 function deleteStop(id) {
-  const d = loadDB(); delete d.stops[id]; saveDB(d); loadAll(); toast('🗑️ Deleted');
+  const d = loadDB();
+  if (d.stops && d.stops[id]) {
+    delete d.stops[id];
+    const remaining = Object.entries(d.stops).map(([sid, v]) => ({ id: sid, ...v }));
+    getSortedStops(remaining).forEach((s, i) => {
+      if (d.stops[s.id]) d.stops[s.id].order = i + 1;
+    });
+    saveDB(d);
+  }
+  loadAll(); toast('🗑️ Deleted');
 }
 
 function renderStops() {
-  const sorted = [...allStops].sort((a,b) => a.ts - b.ts);
+  const sorted = getSortedStops(allStops);
   document.getElementById('stops-count').textContent = sorted.length;
+
+  const nextNum = sorted.length + 1;
+  const nextBadge = document.getElementById('next-stop-badge');
+  if (nextBadge) nextBadge.textContent = `Stop #${nextNum}`;
+
+  const orderSel = document.getElementById('stop-order');
+  if (orderSel) {
+    let opts = `<option value="end">Next in Route (#${nextNum})</option>`;
+    for (let k = 1; k <= sorted.length; k++) {
+      opts += `<option value="${k}">Insert at #${k}${k === 1 ? ' (Start)' : ''}</option>`;
+    }
+    orderSel.innerHTML = opts;
+    orderSel.value = 'end';
+  }
+
+  const fullRouteBox = document.getElementById('full-route-container');
+  if (fullRouteBox) {
+    const fullUrl = buildFullTripRouteUrl(sorted);
+    fullRouteBox.innerHTML = fullUrl
+      ? `<a class="full-route-btn" href="${esc(fullUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">🧭 Start Full Route in Google Maps (Stop 1 → #${sorted.length})</a>`
+      : '';
+  }
+
   document.getElementById('stop-list').innerHTML = sorted.length
-    ? sorted.map((s,i) => {
+    ? sorted.map((s, i) => {
+      const num = i + 1;
+      const isStart = num === 1;
+      const isEnd = sorted.length > 1 && num === sorted.length;
+      const numClass = isStart ? 'stop-num is-start' : (isEnd ? 'stop-num is-end' : 'stop-num');
+      const pillClass = isStart ? 'stop-step-pill is-start' : (isEnd ? 'stop-step-pill is-end' : 'stop-step-pill');
+      const pillText = isStart ? `Stop #${num} • Start` : (isEnd ? `Stop #${num} • Final Stop` : `Stop #${num}`);
       const urls = getStopMapUrls(s);
       const primaryUrl = urls.hasLink ? urls.openUrl : urls.routeUrl;
       const primaryLabel = urls.hasLink ? '📍 Open in Google Maps' : '🚗 Route in Google Maps';
       const showAltRoute = urls.hasLink && urls.routeUrl && urls.routeUrl !== urls.openUrl;
       return `
       <div class="stop-item">
-        <div class="stop-num">${i+1}</div>
+        <div class="${numClass}">${num}</div>
         <div class="stop-info">
+          <div class="${pillClass}">${pillText}</div>
           <div class="stop-name">${s.type} ${esc(s.name)}</div>
           ${s.location ? `<a class="stop-loc-tag" href="${esc(urls.openUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">📍 ${esc(s.location)}</a>` : ''}
           ${s.notes ? `<div class="stop-detail">${esc(s.notes)}</div>` : ''}
@@ -2379,10 +2582,14 @@ function renderStops() {
             ${showAltRoute ? `<a class="btn-route-alt" href="${esc(urls.routeUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openInGoogleMapsApp(event, this.href)">🚗 Route</a>` : ''}
           </div>
         </div>
-        <button class="btn btn-danger btn-sm" onclick="deleteStop('${s.id}')">🗑️</button>
+        <div class="stop-side-btns">
+          <button class="btn-order" title="Move Up" onclick="moveStop('${s.id}', -1)" ${i === 0 ? 'disabled' : ''}>▲</button>
+          <button class="btn-order" title="Move Down" onclick="moveStop('${s.id}', 1)" ${i === sorted.length - 1 ? 'disabled' : ''}>▼</button>
+          <button class="btn btn-danger btn-sm" style="width:32px;padding:0;min-height:28px" onclick="deleteStop('${s.id}')">🗑️</button>
+        </div>
       </div>`;
     }).join('')
-    : '<div class="empty-state"><span class="e-icon">🗺️</span><p>Add your first camp or destination stop!</p></div>';
+    : '<div class="empty-state"><span class="e-icon">🗺️</span><p>Add your first route stop (#1)!</p></div>';
 }
 
 // ── GALLERY (ORIGINAL FULL QUALITY & BATCH DOWNLOAD) ──
