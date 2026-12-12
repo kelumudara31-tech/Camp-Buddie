@@ -793,6 +793,7 @@
   }
   .btn-primary:active { background: var(--forest-dark); }
   .btn-secondary { background: #e2e8f0; color: #334155; }
+  .btn-edit-stop { background: #dbeafe; color: #1e40af; font-size: 12px; min-height: 28px; padding: 0 9px; border-radius: 7px; }
   .btn-danger { background: var(--danger); color: #ffffff; font-size: var(--fs-sm); min-height: 38px; }
   .btn-block { width: 100%; padding: 14px; font-size: var(--fs-md); }
   .btn-sm { min-height: 36px; padding: 0 12px; font-size: var(--fs-sm); }
@@ -1619,7 +1620,8 @@
           <label class="form-label">Notes / Booking Reference</label>
           <textarea class="form-textarea" id="stop-notes" placeholder="Site number, arrival time, notes…"></textarea>
         </div>
-        <button class="btn btn-primary btn-block" onclick="addStop()">➕ Add to Route</button>
+        <button class="btn btn-primary btn-block" id="stop-submit-btn" onclick="addStop()">➕ Add to Route</button>
+        <button class="btn btn-secondary btn-block" id="stop-cancel-edit" onclick="cancelStopEdit()" style="display:none;margin-top:8px;">Cancel Edit</button>
       </div>
 
       <div class="card">
@@ -2093,6 +2095,7 @@ async function idbDeleteMedia(id) {
 
 // ── STATE ──
 let allExpenses = [], allStops = [], allUpdates = [];
+let editingStopId = null;
 let allMedia = [];
 let allChecklist = { shopping:[], packing:[], todo:[] };
 let tripStatus = 'not-started';
@@ -2460,6 +2463,38 @@ function buildFullTripRouteUrl(sorted) {
   return `https://www.google.com/maps/dir/?api=1&waypoints=${encodeURIComponent(waypoints)}&destination=${encodeURIComponent(finalDest)}&travelmode=driving`;
 }
 
+function clearStopForm() {
+  document.getElementById('stop-name').value = '';
+  document.getElementById('stop-location').value = '';
+  document.getElementById('stop-notes').value = '';
+  document.getElementById('stop-type').selectedIndex = 0;
+  document.getElementById('stop-order').value = 'end';
+}
+
+function cancelStopEdit() {
+  editingStopId = null;
+  clearStopForm();
+  document.getElementById('stop-submit-btn').textContent = '➕ Add to Route';
+  document.getElementById('stop-cancel-edit').style.display = 'none';
+  document.querySelector('#panel-stops .card .card-title span').textContent = '📍 Add Route Stop';
+  toast('Edit cancelled');
+}
+
+function editStop(id) {
+  const stop = allStops.find(x => x.id === id);
+  if (!stop) { toast('⚠️ Route stop not found'); return; }
+  editingStopId = id;
+  document.getElementById('stop-name').value = stop.name || '';
+  document.getElementById('stop-type').value = stop.type || '⛺ Campsite';
+  document.getElementById('stop-location').value = stop.location || '';
+  document.getElementById('stop-notes').value = stop.notes || '';
+  document.getElementById('stop-submit-btn').textContent = '💾 Save Changes';
+  document.getElementById('stop-cancel-edit').style.display = 'block';
+  document.querySelector('#panel-stops .card .card-title span').textContent = '✏️ Edit Route Stop';
+  document.getElementById('stop-name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  document.getElementById('stop-name').focus({ preventScroll: true });
+}
+
 function addStop() {
   const name = document.getElementById('stop-name').value.trim();
   const type = document.getElementById('stop-type').value;
@@ -2469,30 +2504,40 @@ function addStop() {
   if (!name) { toast('⚠️ Please enter a place name!'); return; }
 
   const d = loadDB(); d.stops = d.stops || {};
+
+  // Editing updates only the four editable fields. Existing ID, order, creator,
+  // timestamp and any other saved properties are deliberately preserved.
+  if (editingStopId) {
+    const existing = d.stops[editingStopId];
+    if (!existing) { toast('⚠️ This route stop no longer exists'); cancelStopEdit(); return; }
+    d.stops[editingStopId] = { ...existing, name, type, location, notes };
+    saveDB(d);
+    const updatedId = editingStopId;
+    editingStopId = null;
+    clearStopForm();
+    document.getElementById('stop-submit-btn').textContent = '➕ Add to Route';
+    document.getElementById('stop-cancel-edit').style.display = 'none';
+    document.querySelector('#panel-stops .card .card-title span').textContent = '📍 Add Route Stop';
+    sysUpdate(`${currentUser.name} updated route stop: ${type} ${name}`);
+    loadAll(); toast('✅ Route stop updated');
+    return;
+  }
+
   const currentList = Object.entries(d.stops).map(([id, v]) => ({ id, ...v }));
   const sorted = getSortedStops(currentList);
   const newId = genId();
   const newStop = { name, type, location, notes, by: currentUser.name, ts: Date.now() };
-
   let insertIndex = sorted.length;
   if (posVal !== 'end') {
     const parsed = parseInt(posVal, 10);
-    if (!isNaN(parsed) && parsed >= 1 && parsed <= sorted.length) {
-      insertIndex = parsed - 1;
-    }
+    if (!isNaN(parsed) && parsed >= 1 && parsed <= sorted.length) insertIndex = parsed - 1;
   }
-
   const orderedIds = sorted.map(s => s.id);
   orderedIds.splice(insertIndex, 0, newId);
   d.stops[newId] = newStop;
-  orderedIds.forEach((id, idx) => {
-    if (d.stops[id]) d.stops[id].order = idx + 1;
-  });
-
+  orderedIds.forEach((id, idx) => { if (d.stops[id]) d.stops[id].order = idx + 1; });
   saveDB(d);
-  document.getElementById('stop-name').value = '';
-  document.getElementById('stop-location').value = '';
-  document.getElementById('stop-notes').value = '';
+  clearStopForm();
   const stepNum = insertIndex + 1;
   sysUpdate(`${currentUser.name} added Stop #${stepNum}: ${type} ${name}`);
   loadAll(); toast(`📍 Added as Stop #${stepNum}!`);
@@ -2583,6 +2628,7 @@ function renderStops() {
           </div>
         </div>
         <div class="stop-side-btns">
+          <button class="btn btn-edit-stop" title="Edit Stop" onclick="editStop('${s.id}')">✏️</button>
           <button class="btn-order" title="Move Up" onclick="moveStop('${s.id}', -1)" ${i === 0 ? 'disabled' : ''}>▲</button>
           <button class="btn-order" title="Move Down" onclick="moveStop('${s.id}', 1)" ${i === sorted.length - 1 ? 'disabled' : ''}>▼</button>
           <button class="btn btn-danger btn-sm" style="width:32px;padding:0;min-height:28px" onclick="deleteStop('${s.id}')">🗑️</button>
